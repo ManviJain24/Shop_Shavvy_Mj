@@ -1,18 +1,17 @@
 package com.shopsavvy.shopshavvy.service;
 
 import com.shopsavvy.shopshavvy.configuration.UserDetailsImpl;
-import com.shopsavvy.shopshavvy.dto.category.CategoryDTO;
 import com.shopsavvy.shopshavvy.dto.product.*;
-import com.shopsavvy.shopshavvy.dto.seller.SellerResponseDTO;
 import com.shopsavvy.shopshavvy.exception.ResourceNotFoundException;
 import com.shopsavvy.shopshavvy.exception.UserNotFoundException;
+import com.shopsavvy.shopshavvy.mapper.ProductMapper;
 import com.shopsavvy.shopshavvy.model.category.Category;
 import com.shopsavvy.shopshavvy.model.product.Product;
-import com.shopsavvy.shopshavvy.model.product.ProductVariation;
 import com.shopsavvy.shopshavvy.model.user.Seller;
-import com.shopsavvy.shopshavvy.model.user.User;
 import com.shopsavvy.shopshavvy.repository.*;
 import com.shopsavvy.shopshavvy.specification.ProductSpecification;
+import com.shopsavvy.shopshavvy.utilities.InputSanitizer;
+import com.shopsavvy.shopshavvy.validator.ProductValidator;
 import jakarta.mail.SendFailedException;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
@@ -28,9 +27,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
-import java.io.IOException;
 import java.util.*;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -41,9 +38,12 @@ public class ProductService {
     private final MessageSource messageSource;
     private final ProductRepository productRepository;
     private final EmailService emailService;
-    private final FileStorageService fileStorageService;
     private final SellerRepository sellerRepository;
     private final CategoryRepository categoryRepository;
+    private final ProductValidator productValidator;
+    private final ProductMapper productMapper;
+    private final InputSanitizer inputSanitizer;
+
     private Locale getCurrentLocale() {
         return LocaleContextHolder.getLocale();
     }
@@ -54,26 +54,16 @@ public class ProductService {
     //admin
     public ProductDTO viewProduct(String productId) throws BadRequestException, ResourceNotFoundException{
         log.info("Admin viewing product: {}", productId);
-        Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        messageSource.getMessage("error.product.not.found", null, getCurrentLocale())));
-
-        if(!product.isActive()){
-            throw new BadRequestException(
-                    messageSource.getMessage("error.product.deactive", null, getCurrentLocale()));
-        }
-        return mapProductVariationsAndProductToProductDto(product);
+        Product product = productValidator.validateProductExists(productId);
+        productValidator.validateProductActive(product);
+        return productMapper.toDTO(product, ProductMapper.ImageMode.PRIMARY_ONLY);
     }
 
     public String toggleProductStatus(String productId) throws BadRequestException, SendFailedException, ResourceNotFoundException {
         log.info("Toggling product status: {}", productId);
-        Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        messageSource.getMessage("error.product.not.found", null, getCurrentLocale())));
 
-        if (product.isDeleted()) {
-            throw new BadRequestException(messageSource.getMessage("error.deleted.product", null, getCurrentLocale()));
-        }
+        Product product = productValidator.validateProductExists(productId);
+        productValidator.validateNotDeleted(product);
 
         boolean currentlyActive = product.isActive();
 
@@ -81,7 +71,6 @@ public class ProductService {
         productRepository.save(product);
         if (currentlyActive) {
             product.getProductVariations()
-                    .stream()
                     .forEach(variation -> variation.setActive(false));
         }
 
@@ -108,75 +97,19 @@ public class ProductService {
         Page<Product> productsPage = productRepository.findAll(specification, pageable);
 
         return productsPage.getContent().stream()
-                .map(this::mapProductVariationsAndProductToProductDto)
+                .map(product -> productMapper.toDTO(product, ProductMapper.ImageMode.PRIMARY_ONLY))
                 .toList();
-    }
-
-    private ProductDTO mapProductVariationsAndProductToProductDto(Product product){
-        return ProductDTO.builder()
-                .productId(product.getId())
-                .productName(product.getName())
-                .seller(mapSellerResponseDTO((Seller) product.getSeller()))
-                .brand(product.getBrand())
-                .description(product.getDescription())
-                .active(product.isActive())
-                .cancellable(product.isCancellable())
-                .returnable(product.isReturnable())
-                .categoryDetails(CategoryDTO.builder()
-                        .id(product.getCategory().getCategoryId())
-                        .name(product.getCategory().getName())
-                        .build())
-                .productVariations(product.getProductVariations().stream()
-                        .filter(ProductVariation::isActive)
-                        .map(variation -> ProductVariationResponseDTO.builder()
-                                .productVariationId(variation.getId())
-                                .price(variation.getPrice())
-                                .quantity(variation.getQuantity())
-                                .metadata(variation.getMetadata())
-                                .primaryImage(variation.getPrimaryImage() != null ?
-                                        fileStorageService.getProductVariationImageUrl(
-                                                product.getId(), variation.getId(), variation.getPrimaryImage()) : null)
-                                .build()
-                        )
-                        .collect(Collectors.toSet()))
-                .build();
-    }
-
-    private SellerResponseDTO mapSellerResponseDTO(Seller seller){
-        return new SellerResponseDTO(
-                seller.getId(),
-                seller.getFirstName() + " " +
-                        (seller.getMiddleName() != null ? seller.getMiddleName() + " " : "") +
-                        seller.getLastName(),
-                seller.getEmail(),
-                seller.getIsActive(),
-                seller.getCompanyName(),
-                seller.getAddresses(),
-                seller.getCompanyContact()
-        );
     }
 
     //customer
     public ProductDTO viewProductCustomer(String productId) throws BadRequestException, ResourceNotFoundException {
         log.info("Customer viewing product: {}", productId);
-        Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        messageSource.getMessage("error.product.not.found", null, getCurrentLocale())));
+        Product product = productValidator.validateProductExists(productId);
+        productValidator.validateNotDeleted(product);
+        productValidator.validateProductActive(product);
+        productValidator.validateHasVariations(product);
 
-        if (product.isDeleted()) {
-            throw new BadRequestException(
-                    messageSource.getMessage("error.product.deleted", null, getCurrentLocale()));
-        }
-        if (!product.isActive()) {
-            throw new BadRequestException(
-                    messageSource.getMessage("error.product.deactive", null, getCurrentLocale()));
-        }
-        if(product.getProductVariations().isEmpty()){
-            throw new BadRequestException(
-                    messageSource.getMessage("error.product.doesnt.have.variations", null, getCurrentLocale()));
-        }
-
-        return mapProductVariationsWithImagesToProduction(product);
+        return productMapper.toDTO(product, ProductMapper.ImageMode.WITH_SECONDARY);
     }
 
     public List<ProductDTO> viewAllProducts(String categoryId, String sort, String order, int max, int offset, Map<String, String> filter) throws ResourceNotFoundException {
@@ -203,15 +136,13 @@ public class ProductService {
         }
 
         return products.stream()
-                .map(this::mapProductVariationsWithImagesToProduction)
+                .map(product -> productMapper.toDTO(product, ProductMapper.ImageMode.WITH_SECONDARY))
                 .toList();
     }
 
-    public List<ProductDTO> viewSimilarProducts(String productId, String sort, String order, int max, int offset, Map<String, String> filter) throws ResourceNotFoundException {
+    public List<ProductDTO> viewSimilarProducts(String productId, String sort, String order, int max, int offset, Map<String, String> filter) throws ResourceNotFoundException, BadRequestException {
         log.info("Viewing similar products to: {}", productId);
-        Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ResourceNotFoundException(messageSource
-                        .getMessage("error.product.not.found", null, getCurrentLocale())));
+        Product product = productValidator.validateProductExists(productId);
 
         Pageable pageable = PageRequest.of(offset / max, max,
                 Sort.by(Sort.Direction.fromString(order.toUpperCase()), sort));
@@ -223,48 +154,9 @@ public class ProductService {
         return page.getContent().stream()
                 .filter(Product::isActive)
                 .filter(prod -> !prod.getId().equals(productId))
-                .map(this::mapProductVariationsWithImagesToProduction)
+                .map(p -> productMapper.toDTO(p, ProductMapper.ImageMode.WITH_SECONDARY))
                 .toList();
 
-    }
-
-    private ProductDTO mapProductVariationsWithImagesToProduction(Product product){
-        Set<ProductVariationResponseDTO> variations = product.getProductVariations().stream()
-                .filter(ProductVariation::isActive)
-                .map(variation -> {
-                            try {
-                                return ProductVariationResponseDTO.builder()
-                                        .productVariationId(variation.getId())
-                                        .price(variation.getPrice())
-                                        .quantity(variation.getQuantity())
-                                        .metadata(variation.getMetadata())
-                                        .primaryImage(variation.getPrimaryImage() != null ?
-                                                fileStorageService.getProductVariationImageUrl(
-                                                        product.getId(), variation.getId(), variation.getPrimaryImage()) : null)
-                                        .secondaryImages(fileStorageService.getProductVariationSecondaryImageUrls(product.getId(), variation.getId(), variation.getPrimaryImage()))
-                                        .build();
-                            } catch (IOException e) {
-                                throw new RuntimeException(e);
-                            }
-                        }
-                )
-                .collect(Collectors.toSet());
-
-        return ProductDTO.builder()
-                .productId(product.getId())
-                .productName(product.getName())
-                .seller(mapSellerResponseDTO((Seller) product.getSeller()))
-                .brand(product.getBrand())
-                .description(product.getDescription())
-                .active(product.isActive())
-                .cancellable(product.isCancellable())
-                .returnable(product.isReturnable())
-                .categoryDetails(CategoryDTO.builder()
-                        .id(product.getCategory().getCategoryId())
-                        .name(product.getCategory().getName())
-                        .build())
-                .productVariations(variations)
-                .build();
     }
 
     //seller
@@ -276,26 +168,18 @@ public class ProductService {
         Category category = categoryRepository.findById(dto.getCategoryId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         messageSource.getMessage("error.category.not.found", null, getCurrentLocale())));
-        if (category.getSubCategories() != null && !category.getSubCategories().isEmpty()) {
-            throw new BadRequestException(
-                    messageSource.getMessage("error.category.not.leaf.node", null, getCurrentLocale()));
-        }
-
-        List<Product> existingProducts = productRepository.findByNameAndCategoryAndBrandAndSeller(
+        productValidator.validateLeafCategory(category);
+        productValidator.validateProductDoesNotExist(
                 dto.getProductName().trim(),
                 category,
                 dto.getBrand(),
                 seller
         );
-        if (!existingProducts.isEmpty()) {
-            throw new BadRequestException(
-                    messageSource.getMessage("error.product.already.exists", null, getCurrentLocale()));
-        }
 
         Product product = Product.builder()
                 .seller(seller)
-                .name(dto.getProductName().trim().replaceAll("\\s{2,}", " "))
-                .description(dto.getDescription() != null ? dto.getDescription() : null)
+                .name(inputSanitizer.sanitizeName(dto.getProductName()))
+                .description(inputSanitizer.sanitizeDescription(dto.getDescription()))
                 .category(category)
                 .isCancellable(dto.isCancellable())
                 .isReturnable(dto.isReturnable())
@@ -322,16 +206,8 @@ public class ProductService {
 
     public ProductDTO viewProduct(UserDetailsImpl userDetailsImpl, String productId) throws BadRequestException, ResourceNotFoundException {
         log.info("Seller viewing product: {}", productId);
-        Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        messageSource.getMessage("error.product.not.found", null, getCurrentLocale())));
-
-        if (!product.getSeller().getEmail().equals(userDetailsImpl.getUsername())) {
-            throw new BadRequestException(
-                    messageSource.getMessage("error.product.not.authorized", null, getCurrentLocale()));
-        }
-
-        return mapProductToProductDTO(product);
+        Product product = getProductAndValidateWithSeller(userDetailsImpl, productId);
+        return productMapper.toDTO(product, ProductMapper.ImageMode.NONE);
     }
 
     public List<ProductDTO> viewAllProducts(UserDetailsImpl userDetails, String sort, String order, int max, int offset, Map<String, String> filter ){
@@ -348,7 +224,7 @@ public class ProductService {
 
         return productsPage.getContent()
                 .stream()
-                .map(this::mapProductToProductDTO)
+                .map(product -> productMapper.toDTO(product, ProductMapper.ImageMode.NONE))
                 .toList();
     }
 
@@ -366,22 +242,16 @@ public class ProductService {
         log.info("Seller updating product: {}", productId);
         Product product = getProductAndValidateWithSeller(userDetails, productId);
         if (updateDTO.getName() != null && !updateDTO.getName().trim().equals(product.getName())) {
-            boolean exists = productRepository.existsByNameAndBrandAndCategoryAndSellerAndIdNot(
-                    updateDTO.getName().trim(),
+            productValidator.validateUniqueProduct(updateDTO.getName().trim(),
                     product.getBrand(),
                     product.getCategory(),
                     product.getSeller(),
-                    productId
-            );
-            if (exists) {
-                throw new BadRequestException(
-                        messageSource.getMessage("error.product.name.exists", null, getCurrentLocale()));
-            }
-            product.setName(updateDTO.getName().trim().replaceAll("\\s{2,}", " "));
+                    productId);
+            product.setName(inputSanitizer.sanitizeName(updateDTO.getName()));
         }
 
         if (updateDTO.getDescription() != null) {
-            product.setDescription(updateDTO.getDescription());
+            product.setDescription(inputSanitizer.sanitizeDescription(updateDTO.getDescription()));
         }
         if (updateDTO.getCancellable() != null) {
             product.setCancellable(updateDTO.getCancellable());
@@ -394,31 +264,9 @@ public class ProductService {
         return messageSource.getMessage("success.product.updated", null, getCurrentLocale());
     }
 
-    private ProductDTO mapProductToProductDTO(Product product){
-        return ProductDTO.builder()
-                .productId(product.getId())
-                .productName(product.getName())
-                .description(product.getDescription())
-                .brand(product.getBrand())
-                .active(product.isActive())
-                .cancellable(product.isCancellable())
-                .returnable(product.isReturnable())
-                .categoryDetails(CategoryDTO.builder()
-                        .id(product.getCategory().getCategoryId())
-                        .name(product.getCategory().getName())
-                        .build())
-                .build();
-    }
-
     private Product getProductAndValidateWithSeller(UserDetailsImpl userDetails, String productId) throws BadRequestException, ResourceNotFoundException {
-        Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        messageSource.getMessage("error.product.not.found", null, getCurrentLocale())));
-
-        if (!product.getSeller().getEmail().equals(userDetails.getUsername())) {
-            throw new BadRequestException(
-                    messageSource.getMessage("error.product.not.authorized", null, getCurrentLocale()));
-        }
+        Product product = productValidator.validateProductExists(productId);
+        productValidator.validateProductOwnership(product, userDetails.getUsername());
         return product;
     }
 
