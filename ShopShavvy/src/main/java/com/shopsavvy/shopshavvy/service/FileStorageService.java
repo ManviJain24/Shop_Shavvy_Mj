@@ -100,15 +100,14 @@ public class FileStorageService {
                     .filter(file -> file.getFileName().toString().startsWith(userId + "."))
                     .findFirst();
 
-            if (imageFile.isPresent()) {
-                String fileName = imageFile.get().getFileName().toString();
-                return "http://localhost:8080" + "/users/" + userId + "/" + fileName;
-            }
+            return imageFile
+                    .map(path -> "http://localhost:8080/users/" + userId + "/" + path.getFileName())
+                    .orElse(null);
+
         } catch (IOException e) {
             log.error("Failed to access image directory for user {}", userId);
             throw new IOException(messageSource.getMessage("error.image.directory.access", null, getCurrentLocale()));
         }
-        return null;
     }
 
     private void validateFileFormat(String fileName) throws BadRequestException {

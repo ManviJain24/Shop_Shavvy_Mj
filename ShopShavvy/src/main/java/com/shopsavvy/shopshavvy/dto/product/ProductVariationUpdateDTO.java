@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.util.Map;
 
 @Getter
@@ -14,7 +15,7 @@ import java.util.Map;
 public class ProductVariationUpdateDTO {
 
     @Min(value = 0, message = "{validation.price.value}")
-    private Double price;
+    private BigDecimal price;
 
     private Integer quantity;
 

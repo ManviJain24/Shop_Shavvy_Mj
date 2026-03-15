@@ -11,7 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 
 @Component
-@Order(1)
+@Order(2)
 @RequiredArgsConstructor
 public class RoleInitializer implements CommandLineRunner {
 

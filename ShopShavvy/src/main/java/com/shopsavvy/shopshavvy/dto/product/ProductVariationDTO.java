@@ -8,6 +8,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
+
+import java.math.BigDecimal;
 import java.util.Map;
 
 @Getter
@@ -23,7 +25,7 @@ public class ProductVariationDTO {
 
     @NotNull(message = "{validation.price.mandatory}")
     @Min(value = 0, message = "{validation.price.value}")
-    private Double price;
+    private BigDecimal price;
 
     @NotNull(message = "{validation.quantity.mandatory}")
     @Min(value = 0, message = "{validation.quantity.value}")

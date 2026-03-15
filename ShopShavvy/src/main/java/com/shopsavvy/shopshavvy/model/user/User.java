@@ -1,5 +1,6 @@
 package com.shopsavvy.shopshavvy.model.user;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
@@ -42,6 +43,7 @@ public class User {
     private String lastName;
 
     @Column(name = "password", nullable = false)
+    @JsonIgnore
     private String password;
 
     @Column(name = "is_deleted", nullable = false)

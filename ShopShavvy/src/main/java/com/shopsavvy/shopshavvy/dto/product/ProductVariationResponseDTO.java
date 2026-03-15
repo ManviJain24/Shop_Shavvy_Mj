@@ -3,6 +3,7 @@ package com.shopsavvy.shopshavvy.dto.product;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -16,7 +17,7 @@ public class ProductVariationResponseDTO {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private String productVariationId;
 
-    private Double price;
+    private BigDecimal price;
 
     private Integer quantity;
 

@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 
 
 @Component
-@Order(2)
+@Order(3)
 @RequiredArgsConstructor
 @Slf4j
 public class AdminInitializer implements CommandLineRunner {

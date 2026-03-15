@@ -13,7 +13,7 @@ import com.shopsavvy.shopshavvy.repository.CategoryMetadataFieldRepository;
 import com.shopsavvy.shopshavvy.repository.CategoryMetadataFieldValuesRepository;
 import com.shopsavvy.shopshavvy.repository.CategoryRepository;
 import com.shopsavvy.shopshavvy.repository.ProductRepository;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.coyote.BadRequestException;
@@ -25,6 +25,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -57,6 +58,7 @@ public class CategoryService {
         return messageSource.getMessage("success.created.metadata.field", new Object[]{categoryMetadataField.getId()}, getCurrentLocale());
     }
 
+    @Transactional(readOnly = true)
     public List<CategoryMetadataField> getAllMetadataFields(int max, int offset, String sortBy, String order, String query) {
         log.info("Retrieving metadata fields with parameters - max: {}, offset: {}, sortBy: {}, order: {}, query: {}",
                 max, offset, sortBy, order, query);
@@ -73,82 +75,85 @@ public class CategoryService {
 
     public String addCategory(String categoryName, String parentId) throws BadRequestException {
         log.info("Attempting to add category: '{}' with parentId: {}", categoryName, parentId);
-        if(parentId != null){
-            if(!categoryRepository.existsById(parentId)){
-                throw new ResourceNotFoundException(messageSource.getMessage("error.category.not.found", null, getCurrentLocale()));
-
-            }
-        }
-
-        categoryName = categoryName.trim();
+        categoryName = categoryName.trim().replaceAll("\\s{2,}", " ");
         validateRootCategoriesNameUniqueness(categoryName);
 
-        Category newCategory = null;
+        Category newCategory;
+
         if (parentId != null) {
             log.debug("Adding as subcategory under parent ID: {}", parentId);
-            Optional<Category> parentCategory = categoryRepository.findById(parentId);
+            Category parent = categoryRepository.findById(parentId)
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            messageSource.getMessage("error.category.not.found", null, getCurrentLocale())));
 
-            validateParentAndSiblingCategoriesNameUniqueness(categoryName, parentCategory.get());
+            validateParentAndSiblingCategoriesNameUniqueness(categoryName, parent);
 
-            if (productRepository.existsByCategory(parentCategory.get())) {
+            if (productRepository.existsByCategory(parent)) {
                 log.warn("Cannot add category: parent category has products associated with it");
-                throw new BadRequestException(messageSource.getMessage("error.product.exists.for.parent.category", null, getCurrentLocale()));
+                throw new BadRequestException(
+                        messageSource.getMessage("error.product.exists.for.parent.category", null, getCurrentLocale()));
             }
 
             newCategory = Category.builder()
-                    .parentCategory(parentCategory.get())
+                    .parentCategory(parent)
                     .name(categoryName)
                     .build();
-
-            Set<Category> subCategoriesUnderParentCategory = parentCategory.get().getSubCategories();
-            subCategoriesUnderParentCategory.add(newCategory);
-            parentCategory.get().setSubCategories(subCategoriesUnderParentCategory);
+            parent.getSubCategories().add(newCategory);
 
         } else {
             log.debug("Adding as root category");
             newCategory = Category.builder()
                     .parentCategory(null)
-                    .name(categoryName.replaceAll("\\s{2,}", " "))
+                    .name(categoryName)
                     .build();
         }
+
         categoryRepository.save(newCategory);
         log.info("Successfully created category with ID: {}", newCategory.getCategoryId());
-        return messageSource.getMessage("success.category.created", new Object[]{newCategory.getCategoryId()}, getCurrentLocale());
+        return messageSource.getMessage("success.category.created",
+                new Object[]{newCategory.getCategoryId()}, getCurrentLocale());
     }
 
     private void validateRootCategoriesNameUniqueness(String categoryName) {
         log.debug("Validating root category name uniqueness for: {}", categoryName);
-        if (categoryRepository.findAll().stream()
-                .filter(category -> category.getParentCategory() == null)
-                .anyMatch(category -> category.getName().trim().equalsIgnoreCase(categoryName))) {
+        boolean nameExists = categoryRepository.findByParentCategoryIsNull().stream()
+                .anyMatch(category -> category.getName().trim().equalsIgnoreCase(categoryName));
+        if (nameExists) {
             log.warn("Category with name '{}' already exists at root level", categoryName);
-            throw new DuplicateEntryExistsException(messageSource.getMessage("error.category.already.exists", null, getCurrentLocale()));
+            throw new DuplicateEntryExistsException(
+                    messageSource.getMessage("error.category.already.exists", null, getCurrentLocale()));
         }
     }
 
     private void validateParentAndSiblingCategoriesNameUniqueness(String categoryName, Category parentCategory) {
         log.debug("Validating parent and sibling category name uniqueness for: {}", categoryName);
-        Category currentParentCategory = parentCategory;
-        if(currentParentCategory != null){
-            while (currentParentCategory.getParentCategory() != null) {
-                if (currentParentCategory.getName().trim().equalsIgnoreCase(categoryName)) {
-                    log.warn("Category with name '{}' already exists in parent hierarchy", categoryName);
-                    throw new DuplicateEntryExistsException(messageSource.getMessage("error.category.already.exists", null, getCurrentLocale()));
-                }
-                currentParentCategory = currentParentCategory.getParentCategory();
-            }
 
-            for (Category category : parentCategory.getSubCategories()) {
-                if (category.getName().equalsIgnoreCase(categoryName)) {
-                    log.warn("Category with name '{}' already exists as sibling", categoryName);
-                    throw new DuplicateEntryExistsException(messageSource.getMessage("error.category.already.exists", null, getCurrentLocale()));
-                }
+        if (parentCategory == null) {
+            log.debug("Category name '{}' validation passed", categoryName);
+            return;
+        }
+        Category current = parentCategory;
+        while (current.getParentCategory() != null) {
+            if (current.getName().trim().equalsIgnoreCase(categoryName)) {
+                log.warn("Category with name '{}' already exists in parent hierarchy", categoryName);
+                throw new DuplicateEntryExistsException(
+                        messageSource.getMessage("error.category.already.exists", null, getCurrentLocale()));
             }
+            current = current.getParentCategory();
+        }
+
+        boolean siblingExists = parentCategory.getSubCategories().stream()
+                .anyMatch(sibling -> sibling.getName().equalsIgnoreCase(categoryName));
+        if (siblingExists) {
+            log.warn("Category with name '{}' already exists as sibling", categoryName);
+            throw new DuplicateEntryExistsException(
+                    messageSource.getMessage("error.category.already.exists", null, getCurrentLocale()));
         }
 
         log.debug("Category name '{}' validation passed", categoryName);
     }
 
+    @Transactional(readOnly = true)
     public CategoryDetailsDTO viewCategory(String categoryId) throws BadRequestException {
         log.info("Retrieving details for category with ID: {}", categoryId);
         Category category = validateAndGetCategory(categoryId);
@@ -228,6 +233,7 @@ public class CategoryService {
         return metadataFieldsWithValues;
     }
 
+    @Transactional(readOnly = true)
     public List<CategoryDetailsDTO> viewAllCategories(int max, int offset, String sortBy, String order, String query) {
         log.debug("Viewing categories with max: {}, offset: {}, sortBy: {}, order: {}, query: {}", max, offset, sortBy, order, query);
         Sort sort = Sort.by(Sort.Order.by(sortBy).ignoreCase().with(Sort.Direction.valueOf(order.toUpperCase())));
@@ -321,13 +327,9 @@ public class CategoryService {
     }
 
     private CategoryMetadataField validateAndGetMetadataField(String fieldId) {
-        Optional<CategoryMetadataField> field = categoryMetadataFieldRepository.findById(fieldId);
-        if (field.isEmpty()) {
-            log.warn("Metadata field not found: {}", fieldId);
-            throw new ResourceNotFoundException(messageSource
-                    .getMessage("error.metadata.field.doesnt.exist", null, getCurrentLocale()));
-        }
-        return field.get();
+        return categoryMetadataFieldRepository.findById(fieldId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        messageSource.getMessage("error.metadata.field.doesnt.exist", null, getCurrentLocale())));
     }
 
     private void validateUniqueValues(String values) throws BadRequestException {
@@ -388,13 +390,12 @@ public class CategoryService {
         validateAndGetMetadataField(fieldId);
         CategoryMetadataFieldValueId fieldValueId = new CategoryMetadataFieldValueId(categoryId, fieldId);
 
-        Optional<CategoryMetadataFieldValues> fieldValues = categoryMetadataFieldValuesRepository.findById(fieldValueId);
-        if (fieldValues.isEmpty()) {
-            log.warn("Field {} not associated with category {}", fieldId, categoryId);
-            throw new BadRequestException(messageSource.getMessage(
-                    "error.metadata.field.not.associated", new Object[]{fieldId}, getCurrentLocale()));
-        }
-        return fieldValues.get();
+        return categoryMetadataFieldValuesRepository.findById(fieldValueId)
+                .orElseThrow(() -> {
+                    log.warn("Field {} not associated with category {}", fieldId, categoryId);
+                    return new BadRequestException(messageSource.getMessage(
+                            "error.metadata.field.not.associated", new Object[]{fieldId}, getCurrentLocale()));
+                });
     }
 
     private void validateUniqueValuesAgainstExisting(String newValues, String existingValues) throws BadRequestException {
@@ -418,6 +419,7 @@ public class CategoryService {
         }
     }
 
+    @Transactional(readOnly = true)
     public List<CategoryDTO> viewAllCategories(String categoryId){
         log.debug("Viewing categories for parent ID: {}", categoryId != null ? categoryId : "root");
         if(categoryId == null || categoryId.isBlank()) {
@@ -431,31 +433,33 @@ public class CategoryService {
             log.debug("Found {} root categories", rootCategories.size());
             return rootCategories;
         }
-        if (!categoryRepository.existsById(categoryId)) {
-            log.warn("Category not found: {}", categoryId);
-            throw new ResourceNotFoundException(messageSource.getMessage("error.category.doesnt.exist", null, getCurrentLocale()));
-        }
 
-        Set<Category> childCategories = categoryRepository.findById(categoryId).get().getSubCategories();
+        Category category = categoryRepository.findById(categoryId)
+                .orElseThrow(() -> {
+                    log.warn("Category not found: {}", categoryId);
+                    return new ResourceNotFoundException(
+                            messageSource.getMessage("error.category.doesnt.exist", null, getCurrentLocale()));
+                });
+
+        Set<Category> childCategories = category.getSubCategories();
         List<CategoryDTO> categories = childCategories.stream()
-                .map(category -> CategoryDTO.builder()
-                        .id(category.getCategoryId())
-                        .name(category.getName())
+                .map(c -> CategoryDTO.builder()
+                        .id(c.getCategoryId())
+                        .name(c.getName())
                         .build())
                 .toList();
         log.debug("Found {} child categories for parent: {}", categories.size(), categoryId);
         return categories;
     }
 
+    @Transactional(readOnly = true)
     public FilteringDetailsDTO getFilteringDetails(String categoryId) throws ResourceNotFoundException {
         log.info("Getting filtering details for category: {}", categoryId);
-        Optional<Category> categoryOpt = categoryRepository.findById(categoryId);
-        if (categoryOpt.isEmpty()) {
-            log.warn("Category not found: {}", categoryId);
-            throw new ResourceNotFoundException(messageSource
+        Category category = categoryRepository.findById(categoryId).orElseThrow(() -> {
+            log.warn("Category with ID '{}' not found", categoryId);
+            return new ResourceNotFoundException(messageSource
                     .getMessage("error.category.doesnt.exist", null, getCurrentLocale()));
-        }
-        Category category = categoryOpt.get();
+        });
 
         HashMap<String, String> metadataFieldsWithValues = getMetadataFieldsWithValues(category);
 
@@ -472,14 +476,18 @@ public class CategoryService {
 
         Double minPrice = products.stream()
                 .flatMap(product -> product.getProductVariations().stream())
-                .mapToDouble(ProductVariation::getPrice)
-                .min()
+                .map(ProductVariation::getPrice)
+                .filter(Objects::nonNull)
+                .min(BigDecimal::compareTo)
+                .map(BigDecimal::doubleValue)
                 .orElse(0.0);
 
         Double maxPrice = products.stream()
                 .flatMap(product -> product.getProductVariations().stream())
-                .mapToDouble(ProductVariation::getPrice)
-                .max()
+                .map(ProductVariation::getPrice)
+                .filter(Objects::nonNull)
+                .max(BigDecimal::compareTo)
+                .map(BigDecimal::doubleValue)
                 .orElse(0.0);
 
         log.debug("Filtering details: brands: {}, price range: {} to {}", brands.size(), minPrice, maxPrice);
@@ -504,6 +512,7 @@ public class CategoryService {
         return allCategories;
     }
 
+    @Transactional(readOnly = true)
     public List<CategoryDetailsForSellerDTO> viewCategory() {
         log.debug("Retrieving leaf categories for sellers");
         List<CategoryDetailsForSellerDTO> leafCategories = categoryRepository.findAll().stream()
