@@ -13,7 +13,7 @@ import com.shopsavvy.shopshavvy.model.product.Product;
 import com.shopsavvy.shopshavvy.model.product.ProductVariation;
 import com.shopsavvy.shopshavvy.repository.*;
 import com.shopsavvy.shopshavvy.specification.ProductVariationSpecification;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.coyote.BadRequestException;
@@ -48,6 +48,7 @@ public class ProductVariationService {
         return LocaleContextHolder.getLocale();
     }
 
+    @Transactional
     public String addProductVariations(UserDetailsImpl userDetails, ProductVariationDTO dto, MultipartFile primaryImage, List<MultipartFile> secondaryImages) throws IOException , ResourceNotFoundException{
         log.info("Adding product variation for product ID: {}", dto.getProductId());
         Product product = productRepository.findById(dto.getProductId())
@@ -127,15 +128,16 @@ public class ProductVariationService {
                     .filter(v -> v.getMetadata() != null && !v.getMetadata().isEmpty())
                     .findFirst();
 
-            if (existingVariation.isPresent()) {
-                Set<String> existingFields = existingVariation.get().getMetadata().keySet().stream()
+            existingVariation.ifPresent(variation -> {
+                Set<String> existingFields = variation.getMetadata().keySet().stream()
                         .map(String::toLowerCase)
                         .collect(Collectors.toSet());
 
                 if (!existingFields.equals(newMetadataFields)) {
-                    throw new InvalidMetadataException(messageSource.getMessage("metadata.structure.mismatch", null, getCurrentLocale()));
+                    throw new InvalidMetadataException(
+                            messageSource.getMessage("metadata.structure.mismatch", null, getCurrentLocale()));
                 }
-            }
+            });
         }
 
         Map<String, Set<String>> existingMetadata = new HashMap<>();
@@ -165,6 +167,7 @@ public class ProductVariationService {
         }
     }
 
+    @Transactional(readOnly = true)
     public ProductVariationResponseDTO viewProductVariation(UserDetailsImpl userDetails, String productVariationId) throws IOException, ResourceNotFoundException {
         log.info("Fetching product variation: {}", productVariationId);
         ProductVariation variation = productVariationRepository.findById(productVariationId)
@@ -203,6 +206,7 @@ public class ProductVariationService {
 
     }
 
+    @Transactional(readOnly = true)
     public List<ProductVariationResponseDTO> viewAllProductVariation(UserDetailsImpl userDetails,
                                                                      String productId, String sort, String order, int max,
                                                                      int offset, Map<String, Object> filter) throws BadRequestException, ResourceNotFoundException {
@@ -243,6 +247,7 @@ public class ProductVariationService {
                 .toList();
     }
 
+    @Transactional
     public String updateProductVariation(UserDetailsImpl userDetails, String variationId,
                                          ProductVariationUpdateDTO updateDTO, MultipartFile primaryImage,
                                          List<MultipartFile> secondaryImages) throws BadRequestException, ResourceNotFoundException {

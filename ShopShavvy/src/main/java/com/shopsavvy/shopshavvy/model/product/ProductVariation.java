@@ -19,7 +19,9 @@ import java.util.Map;
 @AllArgsConstructor
 @Builder
 @Entity
-@Table(name = "product_variations")
+@Table(name = "product_variations", indexes = {
+        @Index(name = "idx_variation_product", columnList = "product_id"),
+        @Index(name = "idx_variation_price_active", columnList = "price, is_active, is_deleted")})
 @EntityListeners(AuditingEntityListener.class)
 @SQLRestriction("is_deleted = false")
 public class ProductVariation {

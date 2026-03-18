@@ -13,7 +13,7 @@ import com.shopsavvy.shopshavvy.specification.ProductSpecification;
 import com.shopsavvy.shopshavvy.utilities.InputSanitizer;
 import com.shopsavvy.shopshavvy.validator.ProductValidator;
 import jakarta.mail.SendFailedException;
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.coyote.BadRequestException;
@@ -52,6 +52,7 @@ public class ProductService {
     private String adminEmail;
 
     //admin
+    @Transactional(readOnly = true)
     public ProductDTO viewProduct(String productId) throws BadRequestException, ResourceNotFoundException{
         log.info("Admin viewing product: {}", productId);
         Product product = productValidator.validateProductExists(productId);
@@ -59,6 +60,7 @@ public class ProductService {
         return productMapper.toDTO(product, ProductMapper.ImageMode.PRIMARY_ONLY);
     }
 
+    @Transactional
     public String toggleProductStatus(String productId) throws BadRequestException, SendFailedException, ResourceNotFoundException {
         log.info("Toggling product status: {}", productId);
 
@@ -87,6 +89,7 @@ public class ProductService {
                 getCurrentLocale());
     }
 
+    @Transactional(readOnly = true)
     public List<ProductDTO> viewAllProducts(String sort, String order, int max, int offset, Map<String, String> filter) {
         log.info("Admin viewing all products");
         Pageable pageable = PageRequest.of(offset / max, max,
@@ -102,9 +105,12 @@ public class ProductService {
     }
 
     //customer
+    @Transactional(readOnly = true)
     public ProductDTO viewProductCustomer(String productId) throws BadRequestException, ResourceNotFoundException {
         log.info("Customer viewing product: {}", productId);
-        Product product = productValidator.validateProductExists(productId);
+        Product product = productRepository.findByIdWithVariations(productId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        messageSource.getMessage("error.product.not.found",null, getCurrentLocale())));
         productValidator.validateNotDeleted(product);
         productValidator.validateProductActive(product);
         productValidator.validateHasVariations(product);
@@ -112,6 +118,7 @@ public class ProductService {
         return productMapper.toDTO(product, ProductMapper.ImageMode.WITH_SECONDARY);
     }
 
+    @Transactional(readOnly = true)
     public List<ProductDTO> viewAllProducts(String categoryId, String sort, String order, int max, int offset, Map<String, String> filter) throws ResourceNotFoundException {
         log.info("Customer viewing products by category: {}", categoryId);
         Category category = categoryRepository.findById(categoryId)
@@ -140,6 +147,7 @@ public class ProductService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public List<ProductDTO> viewSimilarProducts(String productId, String sort, String order, int max, int offset, Map<String, String> filter) throws ResourceNotFoundException, BadRequestException {
         log.info("Viewing similar products to: {}", productId);
         Product product = productValidator.validateProductExists(productId);
@@ -160,6 +168,7 @@ public class ProductService {
     }
 
     //seller
+    @Transactional
     public String addProduct(UserDetailsImpl userDetailsImpl, ProductDTO dto) throws BadRequestException, ResourceNotFoundException, SendFailedException {
         log.info("Seller adding new product: {}", dto.getProductName());
         Seller seller = sellerRepository.findByEmail(userDetailsImpl.getUsername())
@@ -204,12 +213,14 @@ public class ProductService {
         return messageSource.getMessage("success.product.added", null, getCurrentLocale());
     }
 
+    @Transactional(readOnly = true)
     public ProductDTO viewProduct(UserDetailsImpl userDetailsImpl, String productId) throws BadRequestException, ResourceNotFoundException {
         log.info("Seller viewing product: {}", productId);
         Product product = getProductAndValidateWithSeller(userDetailsImpl, productId);
         return productMapper.toDTO(product, ProductMapper.ImageMode.NONE);
     }
 
+    @Transactional(readOnly = true)
     public List<ProductDTO> viewAllProducts(UserDetailsImpl userDetails, String sort, String order, int max, int offset, Map<String, String> filter ){
         log.info("Seller viewing all products");
         Seller seller = sellerRepository.findByEmail(userDetails.getUsername())
@@ -228,6 +239,7 @@ public class ProductService {
                 .toList();
     }
 
+    @Transactional
     public String deleteProduct(UserDetailsImpl userDetails, String productId) throws BadRequestException {
         log.info("Seller deleting product: {}", productId);
         Product product = getProductAndValidateWithSeller(userDetails, productId);
@@ -238,6 +250,7 @@ public class ProductService {
         return messageSource.getMessage("success.product.deleted", null, getCurrentLocale());
     }
 
+    @Transactional
     public String updateProduct(UserDetailsImpl userDetails, String productId, ProductUpdateDTO updateDTO) throws BadRequestException {
         log.info("Seller updating product: {}", productId);
         Product product = getProductAndValidateWithSeller(userDetails, productId);

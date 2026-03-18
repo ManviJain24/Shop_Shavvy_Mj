@@ -47,6 +47,7 @@ public class AdminService {
     @Value("${file.storage.base-path}")
     private String basePath;
 
+    @Transactional(readOnly = true)
     public UserProfileDTO getProfile(UserDetailsImpl userDetails) throws IOException {
         User admin = userRepository.findByEmail(userDetails.getUsername())
                 .orElseThrow(() -> new UserNotFoundException(messageSource.getMessage("user.not.found", null, getCurrentLocale())));
@@ -118,6 +119,7 @@ public class AdminService {
         return messageSource.getMessage("user.unlocked.success", null, getCurrentLocale());
     }
 
+    @Transactional(readOnly = true)
     public List<CustomerResponseDTO> getAllCustomers(int pageSize, int pageOffset, String sort, String email) {
         log.info("Fetching customers with pageSize: {}, pageOffset: {}, sort: {}, email filter: {}",
                 pageSize, pageOffset, sort, email);
@@ -137,6 +139,7 @@ public class AdminService {
         )).toList();
     }
 
+    @Transactional(readOnly = true)
     public List<SellerResponseDTO> getAllSellers(int pageSize, int pageOffset, String sort, String email) {
         log.info("Fetching sellers with pageSize: {}, pageOffset: {}, sort: {}, email filter: {}",
                 pageSize, pageOffset, sort, email);

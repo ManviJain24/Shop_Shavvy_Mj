@@ -37,6 +37,7 @@ public class CustomerService {
         return LocaleContextHolder.getLocale();
     }
 
+    @Transactional(readOnly = true)
     public CustomerProfileDTO getCustomerProfile(UserDetailsImpl userDetailsImpl) throws IOException {
         log.debug("Getting profile for customer: {}", userDetailsImpl.getUsername());
 
@@ -59,6 +60,7 @@ public class CustomerService {
                 .build();
     }
 
+    @Transactional(readOnly = true)
     public List<AddressDTO> getCustomerAddresses(UserDetailsImpl userDetailsImpl) {
         log.debug("Getting addresses for customer: {}", userDetailsImpl.getUsername());
 

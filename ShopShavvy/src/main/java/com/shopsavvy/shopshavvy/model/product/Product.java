@@ -18,7 +18,13 @@ import java.util.Set;
 @AllArgsConstructor
 @Builder
 @Entity
-@Table(name = "products")
+@Table(name = "products", indexes = {
+        @Index(name = "idx_product_seller_active",
+                columnList = "seller_user_id, is_active, is_deleted"),
+        @Index(name = "idx_product_category_active",
+                columnList = "category_id, is_active, is_deleted"),
+        @Index(name = "idx_product_brand_name", columnList = "brand, name")
+})
 @EntityListeners(AuditingEntityListener.class)
 @SQLRestriction("is_deleted = false")
 public class Product {

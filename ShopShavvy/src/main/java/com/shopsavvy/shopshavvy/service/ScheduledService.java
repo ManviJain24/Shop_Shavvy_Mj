@@ -7,6 +7,8 @@ import com.shopsavvy.shopshavvy.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import java.util.Date;
 import java.util.List;
 
@@ -19,6 +21,7 @@ public class ScheduledService {
     private final BlackListedTokenRepository blackListedTokenRepository;
 
     @Scheduled(fixedRate = 60*60*1000)
+    @Transactional
     public void unlockLockedUsers() {
         List<User> lockedUsers = userRepository.findAllByIsLocked(true);
         for (User user : lockedUsers) {
@@ -29,6 +32,7 @@ public class ScheduledService {
     }
 
     @Scheduled(cron = "0 0 0 * * *")
+    @Transactional
     public void deleteExpiredTokens() {
         Date now = new Date();
         authTokenRepository.deleteByExpirationTimeBefore(now);

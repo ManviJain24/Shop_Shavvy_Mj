@@ -35,6 +35,7 @@ public class SellerService {
     @Value("${file.storage.base-path}")
     private String basePath;
 
+    @Transactional(readOnly = true)
     public SellerProfileDTO getSellerProfile(UserDetailsImpl userDetailsImpl) throws IOException {
         Seller seller = sellerRepository.findByEmail(userDetailsImpl.getUsername())
                 .orElseThrow(() -> new UserNotFoundException(

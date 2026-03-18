@@ -20,7 +20,10 @@ import java.util.*;
 @AllArgsConstructor
 @SuperBuilder
 @Entity
-@Table(name = "users")
+@Table(name = "users", indexes = {
+        @Index(name = "idx_user_email", columnList = "email", unique = true),
+        @Index(name = "idx_user_active_deleted", columnList = "is_active, is_deleted")
+})
 @Inheritance(strategy = InheritanceType.JOINED)
 @EntityListeners(AuditingEntityListener.class)
 @SQLRestriction("is_deleted = false")
