@@ -528,4 +528,13 @@ public class CategoryService {
         return leafCategories;
     }
 
+
+    public Optional<Category> findCategoryForToken(String token) {
+        if (token == null || token.isBlank()) {
+            return Optional.empty();
+        }
+        String normalized = token.toLowerCase(Locale.ROOT).trim();
+        return categoryRepository.findFirstByNameToken(normalized);
+    }
+
 }
