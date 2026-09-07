@@ -1,6 +1,7 @@
 package com.shopsavvy.shopshavvy.configuration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.shopsavvy.shopshavvy.filter.InternalApiKeyFilter;
 import com.shopsavvy.shopshavvy.filter.JwtAuthenticationFilter;
 import com.shopsavvy.shopshavvy.service.UserDetailsServiceImpl;
 import com.shopsavvy.shopshavvy.utilities.ErrorDetails;
@@ -31,6 +32,7 @@ import java.time.LocalDateTime;
 public class SecurityConfiguration {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final InternalApiKeyFilter internalApiKeyFilter;
     private final MessageSource messageSource;
     private final ObjectMapper objectMapper;
     private final UserDetailsServiceImpl userDetailsServiceImpl;
@@ -41,6 +43,7 @@ public class SecurityConfiguration {
         http
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/api/v1/inventory/**").hasAnyRole("CUSTOMER", "SERVICE")
                         .requestMatchers("/api/v1/customers/**").hasRole("CUSTOMER")
                         .requestMatchers("/api/v1/sellers/**").hasRole("SELLER")
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
@@ -55,7 +58,8 @@ public class SecurityConfiguration {
                         .authenticationEntryPoint(authenticationEntryPoint())
                         .accessDeniedHandler(accessDeniedHandler())
                 )
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(internalApiKeyFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }
